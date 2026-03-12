@@ -152,6 +152,19 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(
 .opt-btn.selected{border-color:var(--accent);background:rgba(79,70,229,.1);color:var(--accent)}
 .opt-btn.correct{border-color:var(--correct)!important;background:rgba(16,185,129,.1)!important;color:var(--correct)!important}
 .opt-btn.wrong{border-color:var(--wrong)!important;background:rgba(239,68,68,.1)!important;color:var(--wrong)!important}
+.opt-btn.revealed-correct{border-color:var(--correct)!important;background:rgba(16,185,129,.1)!important;color:var(--correct)!important}
+.opt-btn.revealed-wrong{border-color:var(--wrong)!important;background:rgba(239,68,68,.1)!important;color:var(--wrong)!important}
+.feedback-toggle{display:flex;align-items:center;gap:7px;padding:5px 12px;border-radius:20px;
+  border:1.5px solid var(--border);background:var(--surface2);cursor:pointer;
+  font-size:.78rem;font-weight:700;color:var(--muted);transition:all var(--tr);user-select:none}
+.feedback-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.feedback-toggle.on{border-color:var(--correct);background:rgba(16,185,129,.1);color:var(--correct)}
+.toggle-pip{width:28px;height:16px;border-radius:99px;background:var(--border);
+  position:relative;transition:background var(--tr);flex-shrink:0}
+.toggle-pip::after{content:'';position:absolute;top:2px;left:2px;width:12px;height:12px;
+  border-radius:50%;background:#fff;transition:left var(--tr),background var(--tr)}
+.feedback-toggle.on .toggle-pip{background:var(--correct)}
+.feedback-toggle.on .toggle-pip::after{left:14px}
 .opt-label{min-width:26px;height:26px;border-radius:8px;background:var(--border);
   display:flex;align-items:center;justify-content:center;font-size:.78rem;
   font-weight:800;flex-shrink:0;transition:background var(--tr),color var(--tr)}
@@ -341,10 +354,14 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(
 <div id="quizPage" class="page container-sm">
   <div class="quiz-topbar">
     <div class="quiz-title" id="quizTitle">Quiz</div>
-    <div class="flex gap-8 items-center">
+    <div class="flex gap-8 items-center" style="flex-wrap:wrap">
       <div class="score-live">
         <span class="score-chip chip-c" id="liveCorrect">✓ 0</span>
         <span class="score-chip chip-w" id="liveWrong">✗ 0</span>
+      </div>
+      <div class="feedback-toggle" id="feedbackToggle" onclick="toggleInstantFeedback()" title="Show answer immediately after selecting">
+        <div class="toggle-pip"></div>
+        <span id="feedbackLabel">Instant Feedback</span>
       </div>
       <span class="quiz-counter" id="quizCounter">1 / 50</span>
     </div>
@@ -475,6 +492,7 @@ const STATE = {
   total: 0,
   submitted: false,
   inMistakesMode: false,
+  instantFeedback: localStorage.getItem('qm_instant')==='1',
 };
 
 /* =====================================================================
@@ -638,6 +656,7 @@ function startQuiz(count=50){
 
   document.getElementById('navQuiz').style.display='';
   navigate('quiz');
+  updateFeedbackToggleUI();
   renderQuestion();
 }
 
@@ -660,6 +679,7 @@ function openMistakesQuiz(){
   STATE.inMistakesMode=true;
   document.getElementById('navQuiz').style.display='';
   navigate('quiz');
+  updateFeedbackToggleUI();
   renderQuestion();
 }
 
@@ -694,23 +714,41 @@ function renderQuestion(){
   const grid=document.getElementById('optionsGrid');
   grid.innerHTML='';
   const labels=['A','B','C','D'];
+  const answered = STATE.answers[n] !== undefined;
+  const showFeedback = STATE.instantFeedback && answered && !STATE.submitted;
+
   q.options.forEach((opt,i)=>{
     const btn=document.createElement('button');
     btn.className='opt-btn';
-    if(STATE.answers[n]===i) btn.classList.add('selected');
+
     if(STATE.submitted){
       if(i===q.answer) btn.classList.add('correct');
       else if(STATE.answers[n]===i) btn.classList.add('wrong');
       btn.disabled=true;
+    } else if(showFeedback){
+      if(i===q.answer) btn.classList.add('revealed-correct');
+      else if(STATE.answers[n]===i) btn.classList.add('revealed-wrong');
+      btn.disabled=true;
+    } else {
+      if(STATE.answers[n]===i) btn.classList.add('selected');
     }
-    btn.innerHTML=`<span class="opt-label">${labels[i]}</span>${opt}`;
-    if(!STATE.submitted) btn.onclick=()=>selectAnswer(n,i);
+
+    // Icon suffix for instant feedback
+    let suffix='';
+    if(showFeedback || STATE.submitted){
+      if(i===q.answer) suffix=' <span style="margin-left:auto;font-size:1rem">✓</span>';
+      else if(STATE.answers[n]===i) suffix=' <span style="margin-left:auto;font-size:1rem">✗</span>';
+    }
+
+    btn.innerHTML=`<span class="opt-label">${labels[i]}</span><span style="flex:1">${opt}</span>${suffix}`;
+    if(!STATE.submitted && !showFeedback) btn.onclick=()=>selectAnswer(n,i);
     grid.appendChild(btn);
   });
 
-  // Explanation (show after submit)
+  // Explanation (show after submit OR on instant feedback after answering)
   const explBox=document.getElementById('explBox');
-  if(STATE.submitted && q.explanation){
+  const showExpl = STATE.submitted || (STATE.instantFeedback && STATE.answers[n]!==undefined);
+  if(showExpl && q.explanation){
     document.getElementById('explText').textContent=q.explanation;
     explBox.classList.add('show');
   } else {
@@ -731,6 +769,28 @@ function renderQuestion(){
 function selectAnswer(qIdx,optIdx){
   STATE.answers[qIdx]=optIdx;
   renderQuestion();
+  // In instant feedback mode, auto-advance after a delay
+  if(STATE.instantFeedback && !STATE.submitted){
+    clearTimeout(STATE._autoAdvance);
+    STATE._autoAdvance=setTimeout(()=>{
+      if(STATE.current<STATE.total-1){ STATE.current++; renderQuestion(); }
+    }, 1800);
+  }
+}
+
+function toggleInstantFeedback(){
+  STATE.instantFeedback=!STATE.instantFeedback;
+  localStorage.setItem('qm_instant', STATE.instantFeedback?'1':'0');
+  updateFeedbackToggleUI();
+  clearTimeout(STATE._autoAdvance);
+  renderQuestion();
+  toast(STATE.instantFeedback ? '💡 Instant Feedback ON — answers revealed on click' : '💡 Instant Feedback OFF');
+}
+
+function updateFeedbackToggleUI(){
+  const el=document.getElementById('feedbackToggle');
+  if(!el) return;
+  el.classList.toggle('on', STATE.instantFeedback);
 }
 
 function toggleFlag(){
@@ -738,8 +798,9 @@ function toggleFlag(){
   renderQuestion();
 }
 
-function prevQ(){ if(STATE.current>0){STATE.current--;renderQuestion();} }
+function prevQ(){ clearTimeout(STATE._autoAdvance); if(STATE.current>0){STATE.current--;renderQuestion();} }
 function nextQ(){
+  clearTimeout(STATE._autoAdvance);
   if(STATE.current<STATE.total-1){STATE.current++;renderQuestion();}
   else confirmSubmit();
 }
