@@ -93,6 +93,12 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(
 .all-card-txt span{font-size:.83rem;opacity:.85}
 
 .start-row{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
+.set-card-actions{display:flex;gap:6px;margin-top:12px;justify-content:center;flex-wrap:wrap}
+.btn-ghost{background:none;border:1.5px solid var(--border);color:var(--muted);padding:5px 12px;
+  border-radius:8px;font-size:.75rem;font-weight:700;cursor:pointer;transition:all var(--tr);font-family:inherit}
+.btn-ghost:hover{border-color:var(--accent);color:var(--accent);background:rgba(79,70,229,.06)}
+.btn-ghost.full{border-color:rgba(236,72,153,.3);color:var(--accent2)}
+.btn-ghost.full:hover{border-color:var(--accent2);background:rgba(236,72,153,.08)}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:11px 24px;border-radius:10px;
   font-size:.9rem;font-weight:700;cursor:pointer;border:none;transition:all var(--tr)}
 .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent-h));color:#fff}
@@ -307,14 +313,20 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(
         <strong>All Questions Combined</strong>
         <span id="allCount">Loading...</span>
       </div>
+      <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap" onclick="event.stopPropagation()">
+        <button style="background:rgba(255,255,255,.2);border:1.5px solid rgba(255,255,255,.4);color:#fff;padding:6px 12px;border-radius:8px;font-size:.78rem;font-weight:700;cursor:pointer" onclick="selectAndStart('all',50)">50 Qs</button>
+        <button style="background:rgba(255,255,255,.2);border:1.5px solid rgba(255,255,255,.4);color:#fff;padding:6px 12px;border-radius:8px;font-size:.78rem;font-weight:700;cursor:pointer" onclick="selectAndStart('all',Infinity)" id="allFullBtn">All Qs</button>
+      </div>
     </div>
   </div>
 
   <div class="start-row">
     <button class="btn btn-primary" onclick="startQuiz(50)" id="startBtn50">🚀 Start Quiz (50 Qs)</button>
     <button class="btn btn-secondary" onclick="startQuiz(25)" id="startBtn25">⚡ Quick Quiz (25 Qs)</button>
+    <button class="btn btn-secondary" onclick="startQuiz(Infinity)" id="startBtnFull" title="Quiz every question in the selected set">📋 Full Set</button>
     <button class="btn btn-secondary" onclick="openMistakesQuiz()" id="startMistakesBtn" style="display:none">⚠️ Practice Mistakes</button>
   </div>
+  <div style="text-align:center;margin-top:10px;font-size:.78rem;color:var(--muted)" id="fullSetNote"></div>
 
   <div class="mt-32 card card-sm" style="border-style:dashed">
     <div class="flex items-center gap-12" style="flex-wrap:wrap">
@@ -535,7 +547,12 @@ function buildHome(){
     div.innerHTML=`<div class="set-icon">${m.icon}</div>
       <div class="set-title">${m.title}</div>
       <div class="set-meta">${m.desc}</div>
-      <div class="set-badge">${qs.length} questions</div>`;
+      <div class="set-badge">${qs.length} questions</div>
+      <div class="set-card-actions" onclick="event.stopPropagation()">
+        <button class="btn-ghost" onclick="selectAndStart('${key}',50)">50 Qs</button>
+        <button class="btn-ghost" onclick="selectAndStart('${key}',25)">25 Qs</button>
+        <button class="btn-ghost full" onclick="selectAndStart('${key}',Infinity)">All ${qs.length}</button>
+      </div>`;
     div.onclick=()=>selectSet(key);
     grid.appendChild(div);
   });
@@ -552,7 +569,16 @@ function selectSet(key){
     const idx=keys.indexOf(key);
     if(idx>=0) cards[idx].classList.add('selected');
   }
+  // Update full-set note
+  const pool = key==='all' ? Object.values(QSETS).flat() : (QSETS[key]||[]);
+  const note = document.getElementById('fullSetNote');
+  if(note) note.textContent = `📋 Full Set will quiz all ${pool.length} questions in random order`;
   toast('✓ Selected: '+(key==='all'?'All Questions':SET_META[key]?.title||key));
+}
+
+function selectAndStart(key, count){
+  selectSet(key);
+  startQuiz(count);
 }
 
 /* =====================================================================
@@ -591,8 +617,10 @@ function startQuiz(count=50){
   else pool=QSETS[STATE.selectedSet]||[];
   if(!pool.length){ toast('❌ No questions available'); return; }
 
+  const actualCount = (count===Infinity) ? pool.length : Math.min(count, pool.length);
+
   // Shuffle options per question, keeping correct answer tracked
-  const slice=shuffle(pool).slice(0,Math.min(count,pool.length));
+  const slice=shuffle(pool).slice(0,actualCount);
   STATE.quiz=slice.map(q=>{
     const idxMap=shuffle([0,1,2,3].slice(0,q.options.length));
     const newOptions=idxMap.map(i=>q.options[i]);
@@ -942,6 +970,12 @@ function toggleDark(){
 buildHome();
 // Auto-select first set
 selectSet(Object.keys(QSETS)[0]);
+// Update all-full button label
+(function(){
+  const total=Object.values(QSETS).reduce((a,v)=>a+v.length,0);
+  const b=document.getElementById('allFullBtn');
+  if(b) b.textContent='All '+total+' Qs';
+})();
 
 </script>
 </body>
